@@ -64,21 +64,25 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { RelatorioNotasPorCliente } from "@/components/relatorio-notas-por-cliente";
 
-type Busca = { cliente?: string; mes?: string };
+type Aba = "cliente" | "notas";
+type Busca = { cliente?: string; mes?: string; aba?: Aba };
 
 export const Route = createFileRoute("/_authenticated/relatorios")({
   validateSearch: (s: Record<string, unknown>): Busca => {
     const cliente = s["cliente"];
     const mes = s["mes"];
+    const aba = s["aba"];
     return {
+      ...(aba === "notas" || aba === "cliente" ? { aba } : {}),
       ...(typeof cliente === "string" ? { cliente } : {}),
       ...(typeof mes === "string" && /^\d{4}-\d{2}$/.test(mes) ? { mes } : {}),
     };
   },
   head: () => ({
     meta: [
-      { title: "Relatório mensal — Ofis" },
+      { title: "Relatórios — Ofis" },
       {
         name: "description",
         content: "Resumo fiscal do mês com a marca do escritório, pronto para enviar ao cliente.",
@@ -96,6 +100,44 @@ const ESCRITORIO_PADRAO: Omit<Escritorio, "id"> = {
 };
 
 function RelatoriosPage() {
+  const busca = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const aba: Aba = busca.aba ?? "cliente";
+  const abas: [Aba, string][] = [
+    ["cliente", "Relatório do cliente"],
+    ["notas", "Notas por cliente"],
+  ];
+  return (
+    <div className="mx-auto max-w-6xl space-y-6">
+      <div
+        role="tablist"
+        aria-label="Tipo de relatório"
+        className="inline-flex rounded-lg border border-border bg-muted p-1"
+      >
+        {abas.map(([valor, rotulo]) => (
+          <button
+            key={valor}
+            type="button"
+            role="tab"
+            aria-selected={aba === valor}
+            onClick={() =>
+              navigate({ search: (atual: Busca) => ({ ...atual, aba: valor }), replace: true })
+            }
+            className={cn(
+              "rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors",
+              "hover:text-foreground aria-selected:bg-card aria-selected:text-foreground aria-selected:shadow-card",
+            )}
+          >
+            {rotulo}
+          </button>
+        ))}
+      </div>
+      {aba === "notas" ? <RelatorioNotasPorCliente /> : <RelatorioCliente />}
+    </div>
+  );
+}
+
+function RelatorioCliente() {
   const busca = Route.useSearch();
   const navigate = Route.useNavigate();
   const queryClient = useQueryClient();
