@@ -9,7 +9,7 @@ import {
   startOfYear,
   subMonths,
 } from "date-fns";
-import { FileDown, FileSpreadsheet, Users } from "lucide-react";
+import { ChevronDown, FileDown, FileSpreadsheet, FileText, Users } from "lucide-react";
 import { toast } from "sonner";
 
 import { supabase, mensagemDeErro, type StatusNota, type TipoEmissao } from "@/lib/supabase";
@@ -36,6 +36,14 @@ import {
 import { KpiCard } from "@/components/kpi-card";
 import { EmptyState } from "@/components/empty-state";
 import { cn } from "@/lib/utils";
+import { useEscritorio } from "@/lib/relatorio-cliente";
+import { gerarPdfNotasPorCliente } from "@/lib/relatorio-notas-pdf";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 /* ------------------------------------------------------------------ */
 /* Tipos e utilidades                                                  */
@@ -211,6 +219,7 @@ export function RelatorioNotasPorCliente() {
   const [ate, setAte] = useState(() => intervalo("mes", hoje)!.ate);
   const [tipos, setTipos] = useState<TipoEmissao[]>(TIPOS);
   const [ordem, setOrdem] = useState<"nome" | "total">("nome");
+  const { data: escritorio } = useEscritorio();
 
   function escolherPeriodo(p: Periodo) {
     setPeriodo(p);
@@ -308,6 +317,22 @@ export function RelatorioNotasPorCliente() {
     toast.success(`Detalhado baixado: ${totais.notas} notas.`);
   }
 
+  function baixarPdf(detalhado: boolean) {
+    try {
+      const doc = gerarPdfNotasPorCliente({
+        clientes,
+        periodo: rotuloPeriodo,
+        tipos: tipos.map((t) => TIPO_ROTULO[t]).join(", "),
+        detalhado,
+        escritorio,
+      });
+      doc.save(`ofis-notas-por-cliente${detalhado ? "-com-notas" : ""}_${sufixo}.pdf`);
+      toast.success(`PDF baixado: ${clientes.length} clientes, ${totais.notas} notas.`);
+    } catch {
+      toast.error("Não foi possível gerar o PDF. Tente de novo.");
+    }
+  }
+
   const vazio = !isLoading && !error && clientes.length === 0;
 
   return (
@@ -317,10 +342,35 @@ export function RelatorioNotasPorCliente() {
           <h1 className="text-2xl font-semibold text-foreground">Notas por cliente</h1>
           <p className="text-sm text-muted-foreground">
             Todos os clientes com nota emitida no período, mesmo os que têm uma nota só. Baixe em
-            CSV para abrir no Excel.
+            PDF ou em CSV para abrir no Excel.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" disabled={!clientes.length}>
+                <FileText />
+                Baixar PDF
+                <ChevronDown className="opacity-60" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-64">
+              <DropdownMenuItem onSelect={() => baixarPdf(false)}>
+                <div>
+                  <div className="font-medium">Resumo por cliente</div>
+                  <div className="text-xs text-muted-foreground">Uma linha por cliente, com o total</div>
+                </div>
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => baixarPdf(true)}>
+                <div>
+                  <div className="font-medium">Resumo + todas as notas</div>
+                  <div className="text-xs text-muted-foreground">
+                    Inclui a lista de notas de cada cliente
+                  </div>
+                </div>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <Button variant="outline" onClick={baixarDetalhado} disabled={!clientes.length}>
             <FileSpreadsheet />
             Baixar CSV detalhado
