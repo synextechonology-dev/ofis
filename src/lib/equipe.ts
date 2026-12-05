@@ -48,3 +48,33 @@ export async function listarEquipe(): Promise<MembroEquipe[]> {
   if (error) throw error;
   return (data ?? []) as MembroEquipe[];
 }
+
+export type PessoaEquipe = { user_id: string; nome: string; ativo: boolean };
+
+/** Nomes da equipe (todos os membros podem ler). Usado em "Emitida por" e nos relatórios. */
+export function usePessoasEquipe() {
+  return useQuery({
+    queryKey: ["equipe-pessoas"],
+    staleTime: 10 * 60 * 1000,
+    queryFn: async (): Promise<PessoaEquipe[]> => {
+      const { data, error } = await supabase
+        .from("equipe")
+        .select("user_id, nome, ativo")
+        .order("nome", { ascending: true });
+      if (error) throw error;
+      return (data ?? []).map((p) => ({
+        user_id: p.user_id as string,
+        nome: ((p.nome as string | null) ?? "").trim() || "Sem nome",
+        ativo: !!p.ativo,
+      }));
+    },
+  });
+}
+
+export const NAO_INFORMADO = "Não informado";
+
+/** Nome de quem emitiu, a partir do user_id. */
+export function nomeDaPessoa(pessoas: PessoaEquipe[] | undefined, id: string | null | undefined) {
+  if (!id) return NAO_INFORMADO;
+  return pessoas?.find((p) => p.user_id === id)?.nome ?? "Ex-membro";
+}

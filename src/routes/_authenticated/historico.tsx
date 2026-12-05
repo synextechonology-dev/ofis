@@ -21,6 +21,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/status-badge";
 import { TipoBadge } from "@/components/tipo-badge";
 import { DeleteNotaButton } from "@/components/delete-nota-button";
+import { nomeDaPessoa, usePessoasEquipe } from "@/lib/equipe";
+import { cn } from "@/lib/utils";
 import { EmptyState } from "@/components/empty-state";
 import {
   Select,
@@ -130,6 +132,7 @@ function HistoricoPage() {
     },
   });
 
+  const { data: pessoas } = usePessoasEquipe();
   const nomePorId = new Map((clientes ?? []).map((c) => [c.id, c.nome] as const));
   const nomeCliente = (nota: NotaFiscal) =>
     (nota.cliente_id && nomePorId.get(nota.cliente_id)) || nota.cliente;
@@ -158,7 +161,7 @@ function HistoricoPage() {
   async function exportarCsv() {
     let query = supabase
       .from("notas_fiscais")
-      .select("numero_nf, data_emissao, cliente, status, tipo_emissao")
+      .select("numero_nf, data_emissao, cliente, status, tipo_emissao, emitida_por")
       .order("data_emissao", { ascending: false });
     // Exporta o mesmo que a tela mostra (inclusive o filtro por número vindo da busca geral).
     if (nf) query = query.eq("numero_nf", nf);
@@ -182,7 +185,7 @@ function HistoricoPage() {
     };
     const escape = (v: string) => `"${String(v).replace(/"/g, '""')}"`;
     const linhas = [
-      ["Numero NF", "Data de emissao", "Cliente", "Status", "Tipo de Emissao"].join(";"),
+      ["Numero NF", "Data de emissao", "Cliente", "Status", "Tipo de Emissao", "Emitida por"].join(";"),
       ...data.map((n) =>
         [
           escape(n.numero_nf),
@@ -190,6 +193,7 @@ function HistoricoPage() {
           escape(n.cliente),
           escape(n.status),
           escape(TIPO_LABEL[n.tipo_emissao] ?? n.tipo_emissao),
+          escape(nomeDaPessoa(pessoas, n.emitida_por as string | null)),
         ].join(";"),
       ),
     ].join("\n");
@@ -324,6 +328,7 @@ function HistoricoPage() {
                       <TableHead>Emissão</TableHead>
                       <TableHead>Cliente</TableHead>
                       <TableHead className="hidden md:table-cell">Tipo</TableHead>
+                      <TableHead className="hidden lg:table-cell">Emitida por</TableHead>
                       <TableHead>Status</TableHead>
                       <TableHead className="text-right">
                         <span className="sr-only">Ações</span>
@@ -342,6 +347,14 @@ function HistoricoPage() {
                         </TableCell>
                         <TableCell className="hidden md:table-cell">
                           <TipoBadge tipo={nota.tipo_emissao} />
+                        </TableCell>
+                        <TableCell
+                          className={cn(
+                            "hidden text-sm lg:table-cell",
+                            nota.emitida_por ? "text-foreground" : "text-muted-foreground",
+                          )}
+                        >
+                          {nomeDaPessoa(pessoas, nota.emitida_por)}
                         </TableCell>
                         <TableCell>
                           <StatusBadge status={nota.status} />

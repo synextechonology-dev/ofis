@@ -38,6 +38,7 @@ import { EmptyState } from "@/components/empty-state";
 import { cn } from "@/lib/utils";
 import { useEscritorio } from "@/lib/relatorio-cliente";
 import { gerarPdfNotasPorCliente } from "@/lib/relatorio-notas-pdf";
+import { NAO_INFORMADO, nomeDaPessoa, usePessoasEquipe } from "@/lib/equipe";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -56,6 +57,7 @@ type LinhaBanco = {
   status: StatusNota;
   cliente_id: string | null;
   cliente_esporadico_id: string | null;
+  emitida_por: string | null;
   clientes: { nome: string; tipo_emissao: TipoEmissao } | null;
   clientes_esporadicos: { nome: string } | null;
 };
@@ -65,6 +67,18 @@ type Nota = {
   data: string; // yyyy-MM-dd
   tipo: TipoEmissao;
   status: StatusNota;
+  emitidaPor: string | null;
+};
+
+type ResumoPessoa = {
+  chave: string;
+  nome: string;
+  total: number;
+  autorizadas: number;
+  naoAutorizadas: number;
+  comercio: number;
+  servico: number;
+  rural: number;
 };
 
 type ResumoCliente = {
@@ -146,7 +160,7 @@ async function buscarNotas(de: string, ate: string, tipos: TipoEmissao[]): Promi
     let q = supabase
       .from("notas_fiscais")
       .select(
-        "numero_nf, data_emissao, tipo_emissao, status, cliente_id, cliente_esporadico_id, clientes(nome, tipo_emissao), clientes_esporadicos(nome)",
+        "numero_nf, data_emissao, tipo_emissao, status, cliente_id, cliente_esporadico_id, emitida_por, clientes(nome, tipo_emissao), clientes_esporadicos(nome)",
       )
       .in("tipo_emissao", tipos)
       .order("data_emissao", { ascending: true })
@@ -187,7 +201,13 @@ function agrupar(linhas: LinhaBanco[]): ResumoCliente[] {
       };
       mapa.set(chave, r);
     }
-    r.notas.push({ numero: l.numero_nf, data: l.data_emissao, tipo: l.tipo_emissao, status: l.status });
+    r.notas.push({
+      numero: l.numero_nf,
+      data: l.data_emissao,
+      tipo: l.tipo_emissao,
+      status: l.status,
+      emitidaPor: l.emitida_por,
+    });
     if (l.status === "autorizada") r.autorizadas++;
     else if (l.status === "cancelada") r.canceladas++;
     else r.denegadas++;
@@ -220,6 +240,7 @@ export function RelatorioNotasPorCliente() {
   const [tipos, setTipos] = useState<TipoEmissao[]>(TIPOS);
   const [ordem, setOrdem] = useState<"nome" | "total">("nome");
   const { data: escritorio } = useEscritorio();
+  const { data: pessoas } = usePessoasEquipe();
 
   function escolherPeriodo(p: Periodo) {
     setPeriodo(p);
@@ -262,6 +283,37 @@ export function RelatorioNotasPorCliente() {
     [clientes],
   );
 
+  // Quantas notas cada pessoa emitiu (mesmo filtro de período e tipo).
+  const porPessoa = useMemo(() => {
+    const mapa = new Map<string, ResumoPessoa>();
+    for (const l of data ?? []) {
+      const chave = l.emitida_por ?? "";
+      let p = mapa.get(chave);
+      if (!p) {
+        p = {
+          chave,
+          nome: nomeDaPessoa(pessoas, l.emitida_por),
+          total: 0,
+          autorizadas: 0,
+          naoAutorizadas: 0,
+          comercio: 0,
+          servico: 0,
+          rural: 0,
+        };
+        mapa.set(chave, p);
+      }
+      p.total++;
+      if (l.status === "autorizada") p.autorizadas++;
+      else p.naoAutorizadas++;
+      p[l.tipo_emissao]++;
+    }
+    // Pessoas primeiro (mais notas no topo); "Não informado" sempre por último.
+    return [...mapa.values()].sort(
+      (a, b) => Number(a.chave === "") - Number(b.chave === "") || b.total - a.total || ordenarTexto(a.nome, b.nome),
+    );
+  }, [data, pessoas]);
+  const semPessoa = porPessoa.find((p) => p.chave === "")?.total ?? 0;
+
   const rotuloPeriodo =
     de || ate ? `${de ? dataBr(de) : "início"} a ${ate ? dataBr(ate) : "hoje"}` : "todo o período";
   const sufixo = `${de || "inicio"}_a_${ate || "hoje"}`;
@@ -296,6 +348,10 @@ export function RelatorioNotasPorCliente() {
       ]),
       [],
       [`TOTAL (${clientes.length} clientes)`, "", totais.notas],
+      [],
+      ["Emitida por", "", "Total de notas", "Autorizadas", "Canceladas e denegadas", "", "Comércio", "Serviço", "Rural"],
+      ...porPessoa.map((p) => [p.nome, "", p.total, p.autorizadas, p.naoAutorizadas, "", p.comercio, p.servico, p.rural]),
+      [],
       [`Período: ${rotuloPeriodo} · Tipos: ${tipos.map((t) => TIPO_ROTULO[t]).join(", ")}`],
     ];
     baixarCsv(`ofis-notas-por-cliente-resumo_${sufixo}.csv`, linhas);
@@ -304,14 +360,22 @@ export function RelatorioNotasPorCliente() {
 
   function baixarDetalhado() {
     const linhas: (string | number)[][] = [
-      ["Cliente", "Tipo de cliente", "Nº da NF", "Data de emissão", "Tipo de emissão", "Status"],
+      ["Cliente", "Tipo de cliente", "Nº da NF", "Data de emissão", "Tipo de emissão", "Status", "Emitida por"],
     ];
     for (const c of [...clientes].sort((a, b) => ordenarTexto(a.nome, b.nome))) {
       const notas = [...c.notas].sort(
         (a, b) => a.data.localeCompare(b.data) || a.numero.localeCompare(b.numero, "pt-BR", { numeric: true }),
       );
       for (const n of notas)
-        linhas.push([c.nome, c.tipoCliente, n.numero, dataBr(n.data), TIPO_ROTULO[n.tipo], STATUS_ROTULO[n.status]]);
+        linhas.push([
+          c.nome,
+          c.tipoCliente,
+          n.numero,
+          dataBr(n.data),
+          TIPO_ROTULO[n.tipo],
+          STATUS_ROTULO[n.status],
+          nomeDaPessoa(pessoas, n.emitidaPor),
+        ]);
     }
     baixarCsv(`ofis-notas-por-cliente-detalhado_${sufixo}.csv`, linhas);
     toast.success(`Detalhado baixado: ${totais.notas} notas.`);
@@ -477,6 +541,75 @@ export function RelatorioNotasPorCliente() {
           rodape="entram no relatório também"
         />
       </div>
+
+      {!error && !isLoading && porPessoa.length ? (
+        <Card className="rounded-lg border-border shadow-card">
+          <CardContent className="space-y-4 pt-6">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="text-base font-semibold text-foreground">Notas por pessoa</h2>
+              {semPessoa ? (
+                <p className="text-xs text-muted-foreground">
+                  {semPessoa} {semPessoa === 1 ? "nota foi lançada" : "notas foram lançadas"} antes de
+                  existir o campo “Emitida por” e {semPessoa === 1 ? "aparece" : "aparecem"} como “
+                  {NAO_INFORMADO}”.
+                </p>
+              ) : null}
+            </div>
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Emitida por</TableHead>
+                    <TableHead className="text-right">Notas</TableHead>
+                    <TableHead className="w-[30%]">
+                      <span className="sr-only">Parte do total</span>
+                    </TableHead>
+                    <TableHead className="text-right">Autorizadas</TableHead>
+                    <TableHead className="text-right">Canceladas e denegadas</TableHead>
+                    <TableHead className="text-right">Comércio</TableHead>
+                    <TableHead className="text-right">Serviço</TableHead>
+                    <TableHead className="text-right">Rural</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {porPessoa.map((p) => {
+                    const parte = totais.notas ? Math.round((p.total / totais.notas) * 100) : 0;
+                    return (
+                      <TableRow key={p.chave || "sem-pessoa"}>
+                        <TableCell
+                          className={cn(
+                            "font-medium",
+                            p.chave ? "text-foreground" : "text-muted-foreground",
+                          )}
+                        >
+                          {p.nome}
+                        </TableCell>
+                        <TableCell className="nums text-right font-semibold">{p.total}</TableCell>
+                        <TableCell>
+                          <div className="flex items-center gap-2">
+                            <div className="h-2 flex-1 overflow-hidden rounded-full bg-secondary">
+                              <div
+                                className={cn("h-full rounded-full", p.chave ? "bg-primary" : "bg-muted-foreground/40")}
+                                style={{ width: `${parte}%` }}
+                              />
+                            </div>
+                            <span className="nums w-10 text-right text-xs text-muted-foreground">{parte}%</span>
+                          </div>
+                        </TableCell>
+                        <TableCell className="nums text-right">{p.autorizadas}</TableCell>
+                        <TableCell className="nums text-right text-muted-foreground">{p.naoAutorizadas}</TableCell>
+                        <TableCell className="nums text-right text-muted-foreground">{p.comercio || "—"}</TableCell>
+                        <TableCell className="nums text-right text-muted-foreground">{p.servico || "—"}</TableCell>
+                        <TableCell className="nums text-right text-muted-foreground">{p.rural || "—"}</TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
 
       <Card className="rounded-lg border-border shadow-card">
         <CardContent className="pt-6">

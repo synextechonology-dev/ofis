@@ -26,6 +26,8 @@ export type NotaFiscal = {
   repassado_financeiro_em: string | null;
   status: StatusNota;
   tipo_emissao: TipoEmissao;
+  /** Quem emitiu a nota (user_id da equipe). null = lançada antes de existir o campo. */
+  emitida_por: string | null;
   criado_em: string;
   atualizado_em: string;
 };

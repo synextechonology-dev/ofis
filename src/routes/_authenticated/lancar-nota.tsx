@@ -33,6 +33,7 @@ import { ClienteCombobox, type ClienteOption } from "@/components/cliente-combob
 import { tiposDoCliente, type Cliente } from "@/lib/clientes";
 import { TIPO_META } from "@/lib/nf";
 import { cn } from "@/lib/utils";
+import { useMeuPapel, usePessoasEquipe } from "@/lib/equipe";
 import {
   Select,
   SelectContent,
@@ -108,6 +109,32 @@ function LancarNotaPage() {
   const [salvando, setSalvando] = useState<"continuar" | "sair" | null>(null);
   const [lancadas, setLancadas] = useState<Lancada[]>([]);
   const [erroCliente, setErroCliente] = useState(false);
+
+  // Quem emitiu: lembra a última escolha neste navegador (quem lança nem sempre é quem emitiu).
+  const { data: eu } = useMeuPapel();
+  const { data: pessoas } = usePessoasEquipe();
+  const pessoasAtivas = useMemo(() => (pessoas ?? []).filter((p) => p.ativo), [pessoas]);
+  const [emitidaPor, setEmitidaPorEstado] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem("ofis.emitidaPor") ?? "";
+    } catch {
+      return "";
+    }
+  });
+  function setEmitidaPor(id: string) {
+    setEmitidaPorEstado(id);
+    try {
+      window.localStorage.setItem("ofis.emitidaPor", id);
+    } catch {
+      /* navegador sem armazenamento: só não lembra */
+    }
+  }
+  useEffect(() => {
+    if (!pessoas) return;
+    if (emitidaPor && pessoasAtivas.some((p) => p.user_id === emitidaPor)) return;
+    if (eu?.userId && pessoasAtivas.some((p) => p.user_id === eu.userId)) setEmitidaPorEstado(eu.userId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pessoas, eu?.userId]);
 
   // Cliente da base
   const [cliente, setCliente] = useState("");
@@ -336,6 +363,11 @@ function LancarNotaPage() {
         return;
       }
     }
+    if (!emitidaPor) {
+      toast.error("Informe quem emitiu a nota.");
+      document.getElementById("emitida_por")?.focus();
+      return;
+    }
     if (!parsed.success) {
       toast.error(parsed.error.issues[0]?.message ?? "Verifique os dados informados.");
       if (!numeroNf.trim()) numeroRef.current?.focus();
@@ -351,7 +383,7 @@ function LancarNotaPage() {
     let nomeCliente = cliente;
     let insercao: Record<string, unknown>;
     if (modo === "base") {
-      insercao = { ...parsed.data, cliente, cliente_id: clienteId };
+      insercao = { ...parsed.data, cliente, cliente_id: clienteId, emitida_por: emitidaPor };
     } else {
       const esp = await obterEsporadicoId();
       if (!esp) {
@@ -364,6 +396,7 @@ function LancarNotaPage() {
         cliente: esp.nome,
         cliente_esporadico_id: esp.id,
         valor_cobranca: cobrancaNum,
+        emitida_por: emitidaPor,
       };
     }
     const { data, error } = await supabase
@@ -765,6 +798,26 @@ function LancarNotaPage() {
                       <SelectItem value="denegada">Denegada</SelectItem>
                     </SelectContent>
                   </Select>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="emitida_por">Emitida por</Label>
+                  <Select value={emitidaPor} onValueChange={setEmitidaPor}>
+                    <SelectTrigger id="emitida_por" aria-describedby="emitida-ajuda">
+                      <SelectValue placeholder="Quem emitiu?" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {pessoasAtivas.map((p) => (
+                        <SelectItem key={p.user_id} value={p.user_id}>
+                          {p.nome}
+                          {p.user_id === eu?.userId ? " (você)" : ""}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p id="emitida-ajuda" className="min-h-4 text-xs text-muted-foreground">
+                    Fica escolhido para as próximas notas.
+                  </p>
                 </div>
               </div>
 

@@ -40,6 +40,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
+import { nomeDaPessoa, usePessoasEquipe } from "@/lib/equipe";
 
 export const Route = createFileRoute("/_authenticated/notas-do-dia")({
   head: () => ({
@@ -112,6 +113,7 @@ function NotasDoDiaPage() {
     },
   });
 
+  const { data: pessoas } = usePessoasEquipe();
   const nomePorId = useMemo(
     () => new Map((clientes ?? []).map((c) => [c.id, c.nome] as const)),
     [clientes],
@@ -286,6 +288,7 @@ function NotasDoDiaPage() {
                       <TableHead className="hidden sm:table-cell">Lançamento</TableHead>
                       <TableHead>Cliente</TableHead>
                       <TableHead className="hidden md:table-cell">Tipo</TableHead>
+                      <TableHead className="hidden lg:table-cell">Emitida por</TableHead>
                       <TableHead>Status</TableHead>
                       <TableHead className="text-right">
                         <span className="sr-only">Ações</span>
@@ -313,6 +316,14 @@ function NotasDoDiaPage() {
                         </TableCell>
                         <TableCell className="hidden md:table-cell">
                           <TipoBadge tipo={nota.tipo_emissao} />
+                        </TableCell>
+                        <TableCell
+                          className={cn(
+                            "hidden text-sm lg:table-cell",
+                            nota.emitida_por ? "text-foreground" : "text-muted-foreground",
+                          )}
+                        >
+                          {nomeDaPessoa(pessoas, nota.emitida_por)}
                         </TableCell>
                         <TableCell>
                           <StatusBadge status={nota.status} />
