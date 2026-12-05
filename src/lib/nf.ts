@@ -1,6 +1,6 @@
 import { Store, Wrench, Sprout, type LucideIcon } from "lucide-react";
 
-import type { NotaFiscal, StatusNota, TipoEmissao } from "@/lib/supabase";
+import type { NotaFiscal, OrigemPedido, StatusNota, TipoEmissao } from "@/lib/supabase";
 
 export const TIPOS: TipoEmissao[] = ["comercio", "servico", "rural"];
 
@@ -91,3 +91,13 @@ export function percentual(parte: number, total: number) {
   const valor = (parte / total) * 100;
   return `${valor.toFixed(valor % 1 === 0 ? 0 : 1)}%`;
 }
+
+export const ORIGENS: OrigemPedido[] = ["whatsapp", "email", "telefone", "presencial", "recorrente"];
+
+export const ORIGEM_LABEL: Record<OrigemPedido, string> = {
+  whatsapp: "WhatsApp",
+  email: "E-mail",
+  telefone: "Telefone",
+  presencial: "Presencial",
+  recorrente: "Recorrente",
+};

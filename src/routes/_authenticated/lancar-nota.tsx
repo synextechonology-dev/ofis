@@ -10,6 +10,7 @@ import {
   supabase,
   mensagemDeErro,
   type NotaFiscal,
+  type OrigemPedido,
   type StatusNota,
   type TipoEmissao,
 } from "@/lib/supabase";
@@ -31,7 +32,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { EmptyState } from "@/components/empty-state";
 import { ClienteCombobox, type ClienteOption } from "@/components/cliente-combobox";
 import { tiposDoCliente, type Cliente } from "@/lib/clientes";
-import { TIPO_META } from "@/lib/nf";
+import { ORIGEM_LABEL, ORIGENS, TIPO_META } from "@/lib/nf";
 import { cn } from "@/lib/utils";
 import { useMeuPapel, usePessoasEquipe } from "@/lib/equipe";
 import {
@@ -129,6 +130,24 @@ function LancarNotaPage() {
       /* navegador sem armazenamento: só não lembra */
     }
   }
+  // Por onde chegou o pedido: opcional, lembra a última escolha.
+  const [origem, setOrigemEstado] = useState<OrigemPedido | "">(() => {
+    try {
+      return (window.localStorage.getItem("ofis.origemPedido") as OrigemPedido | null) ?? "";
+    } catch {
+      return "";
+    }
+  });
+  function setOrigem(v: string) {
+    const o = (v === "nao-informado" ? "" : v) as OrigemPedido | "";
+    setOrigemEstado(o);
+    try {
+      window.localStorage.setItem("ofis.origemPedido", o);
+    } catch {
+      /* sem armazenamento: só não lembra */
+    }
+  }
+
   useEffect(() => {
     if (!pessoas) return;
     if (emitidaPor && pessoasAtivas.some((p) => p.user_id === emitidaPor)) return;
@@ -383,7 +402,7 @@ function LancarNotaPage() {
     let nomeCliente = cliente;
     let insercao: Record<string, unknown>;
     if (modo === "base") {
-      insercao = { ...parsed.data, cliente, cliente_id: clienteId, emitida_por: emitidaPor };
+      insercao = { ...parsed.data, cliente, cliente_id: clienteId, emitida_por: emitidaPor, origem_pedido: origem || null };
     } else {
       const esp = await obterEsporadicoId();
       if (!esp) {
@@ -397,6 +416,7 @@ function LancarNotaPage() {
         cliente_esporadico_id: esp.id,
         valor_cobranca: cobrancaNum,
         emitida_por: emitidaPor,
+        origem_pedido: origem || null,
       };
     }
     const { data, error } = await supabase
@@ -817,6 +837,28 @@ function LancarNotaPage() {
                   </Select>
                   <p id="emitida-ajuda" className="min-h-4 text-xs text-muted-foreground">
                     Fica escolhido para as próximas notas.
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="origem_pedido">
+                    Pedido veio por <span className="font-normal text-muted-foreground">(opcional)</span>
+                  </Label>
+                  <Select value={origem || "nao-informado"} onValueChange={setOrigem}>
+                    <SelectTrigger id="origem_pedido">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {ORIGENS.map((o) => (
+                        <SelectItem key={o} value={o}>
+                          {ORIGEM_LABEL[o]}
+                        </SelectItem>
+                      ))}
+                      <SelectItem value="nao-informado">Não informado</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <p className="min-h-4 text-xs text-muted-foreground">
+                    Ajuda a medir de onde vêm os pedidos. Fica escolhido para as próximas.
                   </p>
                 </div>
               </div>

@@ -15,6 +15,8 @@ export type TipoEmissao = "rural" | "servico" | "comercio";
  * - `cliente` é preenchido pelo banco com o nome do cadastro (não confie no texto digitado);
  * - `valor_cobranca` só existe para esporádicos (padrão R$ 50,00 por emissão).
  */
+export type OrigemPedido = "whatsapp" | "email" | "telefone" | "presencial" | "recorrente";
+
 export type NotaFiscal = {
   id: string;
   numero_nf: string;
@@ -28,6 +30,8 @@ export type NotaFiscal = {
   tipo_emissao: TipoEmissao;
   /** Quem emitiu a nota (user_id da equipe). null = lançada antes de existir o campo. */
   emitida_por: string | null;
+  /** Por onde chegou o pedido de emissão (opcional). */
+  origem_pedido: OrigemPedido | null;
   criado_em: string;
   atualizado_em: string;
 };

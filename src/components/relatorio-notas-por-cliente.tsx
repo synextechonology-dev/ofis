@@ -39,6 +39,8 @@ import { cn } from "@/lib/utils";
 import { useEscritorio } from "@/lib/relatorio-cliente";
 import { gerarPdfNotasPorCliente } from "@/lib/relatorio-notas-pdf";
 import { NAO_INFORMADO, nomeDaPessoa, usePessoasEquipe } from "@/lib/equipe";
+import { ORIGEM_LABEL, ORIGENS } from "@/lib/nf";
+import type { OrigemPedido } from "@/lib/supabase";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -58,6 +60,7 @@ type LinhaBanco = {
   cliente_id: string | null;
   cliente_esporadico_id: string | null;
   emitida_por: string | null;
+  origem_pedido: OrigemPedido | null;
   clientes: { nome: string; tipo_emissao: TipoEmissao } | null;
   clientes_esporadicos: { nome: string } | null;
 };
@@ -68,6 +71,7 @@ type Nota = {
   tipo: TipoEmissao;
   status: StatusNota;
   emitidaPor: string | null;
+  origem: OrigemPedido | null;
 };
 
 type ResumoPessoa = {
@@ -160,7 +164,7 @@ async function buscarNotas(de: string, ate: string, tipos: TipoEmissao[]): Promi
     let q = supabase
       .from("notas_fiscais")
       .select(
-        "numero_nf, data_emissao, tipo_emissao, status, cliente_id, cliente_esporadico_id, emitida_por, clientes(nome, tipo_emissao), clientes_esporadicos(nome)",
+        "numero_nf, data_emissao, tipo_emissao, status, cliente_id, cliente_esporadico_id, emitida_por, origem_pedido, clientes(nome, tipo_emissao), clientes_esporadicos(nome)",
       )
       .in("tipo_emissao", tipos)
       .order("data_emissao", { ascending: true })
@@ -207,6 +211,7 @@ function agrupar(linhas: LinhaBanco[]): ResumoCliente[] {
       tipo: l.tipo_emissao,
       status: l.status,
       emitidaPor: l.emitida_por,
+      origem: l.origem_pedido,
     });
     if (l.status === "autorizada") r.autorizadas++;
     else if (l.status === "cancelada") r.canceladas++;
@@ -312,6 +317,15 @@ export function RelatorioNotasPorCliente() {
       (a, b) => Number(a.chave === "") - Number(b.chave === "") || b.total - a.total || ordenarTexto(a.nome, b.nome),
     );
   }, [data, pessoas]);
+  // Por onde chegaram os pedidos (canal), mesmo filtro.
+  const porOrigem = useMemo(() => {
+    const cont = new Map<OrigemPedido | "", number>();
+    for (const l of data ?? []) cont.set(l.origem_pedido ?? "", (cont.get(l.origem_pedido ?? "") ?? 0) + 1);
+    const lista = ORIGENS.filter((o) => cont.get(o)).map((o) => ({ chave: o, nome: ORIGEM_LABEL[o], total: cont.get(o)! }));
+    lista.sort((a, b) => b.total - a.total);
+    const sem = cont.get("") ?? 0;
+    return sem ? [...lista, { chave: "", nome: NAO_INFORMADO, total: sem }] : lista;
+  }, [data]);
   const semPessoa = porPessoa.find((p) => p.chave === "")?.total ?? 0;
 
   const rotuloPeriodo =
@@ -352,6 +366,9 @@ export function RelatorioNotasPorCliente() {
       ["Emitida por", "", "Total de notas", "Autorizadas", "Canceladas e denegadas", "", "Comércio", "Serviço", "Rural"],
       ...porPessoa.map((p) => [p.nome, "", p.total, p.autorizadas, p.naoAutorizadas, "", p.comercio, p.servico, p.rural]),
       [],
+      ["Pedido veio por", "", "Total de notas"],
+      ...porOrigem.map((o) => [o.nome, "", o.total]),
+      [],
       [`Período: ${rotuloPeriodo} · Tipos: ${tipos.map((t) => TIPO_ROTULO[t]).join(", ")}`],
     ];
     baixarCsv(`ofis-notas-por-cliente-resumo_${sufixo}.csv`, linhas);
@@ -360,7 +377,16 @@ export function RelatorioNotasPorCliente() {
 
   function baixarDetalhado() {
     const linhas: (string | number)[][] = [
-      ["Cliente", "Tipo de cliente", "Nº da NF", "Data de emissão", "Tipo de emissão", "Status", "Emitida por"],
+      [
+        "Cliente",
+        "Tipo de cliente",
+        "Nº da NF",
+        "Data de emissão",
+        "Tipo de emissão",
+        "Status",
+        "Emitida por",
+        "Pedido veio por",
+      ],
     ];
     for (const c of [...clientes].sort((a, b) => ordenarTexto(a.nome, b.nome))) {
       const notas = [...c.notas].sort(
@@ -375,6 +401,7 @@ export function RelatorioNotasPorCliente() {
           TIPO_ROTULO[n.tipo],
           STATUS_ROTULO[n.status],
           nomeDaPessoa(pessoas, n.emitidaPor),
+          n.origem ? ORIGEM_LABEL[n.origem] : NAO_INFORMADO,
         ]);
     }
     baixarCsv(`ofis-notas-por-cliente-detalhado_${sufixo}.csv`, linhas);
@@ -607,6 +634,28 @@ export function RelatorioNotasPorCliente() {
                 </TableBody>
               </Table>
             </div>
+            {porOrigem.length ? (
+              <div className="border-t border-border pt-4">
+                <h3 className="mb-2 text-sm font-medium text-foreground">Pedido veio por</h3>
+                <ul className="flex flex-wrap gap-2">
+                  {porOrigem.map((o) => (
+                    <li
+                      key={o.chave || "sem-origem"}
+                      className={cn(
+                        "inline-flex items-center gap-2 rounded-md border border-border px-3 py-1.5 text-sm",
+                        o.chave ? "text-foreground" : "text-muted-foreground",
+                      )}
+                    >
+                      {o.nome}
+                      <span className="nums font-semibold">{o.total}</span>
+                      <span className="nums text-xs text-muted-foreground">
+                        {totais.notas ? Math.round((o.total / totais.notas) * 100) : 0}%
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
           </CardContent>
         </Card>
       ) : null}

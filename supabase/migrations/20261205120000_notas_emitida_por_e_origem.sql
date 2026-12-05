@@ -1,4 +1,4 @@
--- Quem emitiu cada nota (João, Yasmin ou Rafael), para medir a quantidade de notas por pessoa.
+-- Quem emitiu cada nota (João, Yasmin ou Rafael) e por onde chegou o pedido (WhatsApp, e-mail, telefone...).
 -- A pessoa escolhe no Lançar Nota; se o app não mandar, o banco usa quem está logado.
 -- Notas lançadas antes desta migração ficam sem pessoa (null = "não informado"): não dá para saber quem emitiu.
 -- Testar em transação com rollback antes de aplicar (ver CLAUDE.md).
@@ -67,3 +67,9 @@ begin
 end $$;
 revoke all on function public.listar_equipe() from public, anon;
 grant execute on function public.listar_equipe() to authenticated;
+
+-- 5) Por onde chegou o pedido de emissão (medição de canais; opcional)
+alter table public.notas_fiscais add column if not exists origem_pedido text;
+alter table public.notas_fiscais drop constraint if exists notas_origem_pedido_valida;
+alter table public.notas_fiscais add constraint notas_origem_pedido_valida
+  check (origem_pedido is null or origem_pedido in ('whatsapp','email','telefone','presencial','recorrente'));
